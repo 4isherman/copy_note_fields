@@ -35,39 +35,27 @@ class CopyNoteFields:
             super().__init__(parent)
             # initialize UI elements from base dialog
             self._setup_ui()
-            # list to keep track of added combo boxes
-            self.extra_field_copy_combo_box_list: list[tuple[QComboBox, QComboBox]] = []
+            # list to keep track of added combo boxes (and delete button)
+            self.extra_field_copy_combo_box_list: list[tuple[QComboBox, QComboBox, QPushButton]] = []
+            # keep track of rows added to additional fields layout
+            self.additional_layout_row_ctr = 1
+            # enable check boxes
+            self.copy_to_all_check_box.setEnabled(True)
+            self.match_source_target_fields_check_box.setEnabled(True)
 
             # connect signals
-            self.add_new_field_button.clicked.connect(
-                self._add_new_field_button_clicked
-            )
-            self.add_new_field_button.clicked.connect(
-                self._copy_to_all_check_box_changed_event
-            )
+            self.add_new_field_button.clicked.connect(self._add_new_field_button_clicked)
             self.copy_button.clicked.connect(self._copy_button_clicked)
             self.cancel_button.clicked.connect(self._cancel_button_clicked)
-            self.copy_to_all_check_box.stateChanged.connect(
-                self._copy_to_all_check_box_changed_event
-            )
-            self.initial_source_copy_combo_box.currentIndexChanged.connect(
-                self._copy_to_all_check_box_changed_event
-            )
-            self.source_selection_combo_box.currentIndexChanged.connect(
-                lambda: self._source_target_selection_combo_box_changed_event(
-                    self.source_selection_combo_box
-                )
-            )
-            self.target_selection_combo_box.currentIndexChanged.connect(
-                lambda: self._source_target_selection_combo_box_changed_event(
-                    self.target_selection_combo_box
-                )
-            )
-            self.finished.connect(self._cleanup_dialog)
-            self.rejected.connect(self._cleanup_dialog)
-            self.accepted.connect(self._cleanup_dialog)
+            self.copy_to_all_check_box.stateChanged.connect(self._copy_to_all_check_box_changed_event)
+            self.match_source_target_fields_check_box.stateChanged.connect(self._match_source_target_fields_check_box_changed_event)
+            self.initial_target_copy_combo_box.currentIndexChanged.connect(lambda: self._target_field_combo_box_changed_event(self.initial_target_copy_combo_box))
+            self.source_selection_combo_box.currentIndexChanged.connect(lambda: self._source_target_selection_combo_box_changed_event(self.source_selection_combo_box))
+            self.target_selection_combo_box.currentIndexChanged.connect(lambda: self._source_target_selection_combo_box_changed_event(self.target_selection_combo_box))
+            self.finished.connect(self.close)
+            self.rejected.connect(self.close)
+            self.accepted.connect(self.close)
 
-            """open dialog and perform setup (get selected notes and setup combo boxes)"""
             # temporarily block combo box signals to prevent unwanted signal emit
             self.source_selection_combo_box.blockSignals(True)
             self.target_selection_combo_box.blockSignals(True)
@@ -120,8 +108,6 @@ class CopyNoteFields:
             # check for differing note types (note this only checks for note type name)
             # get note type from both of the notes and compare them
             if sender.get_bound_note().note_type().get("name") != sender.get_combo_box_pair().get_bound_note().note_type().get("name"):
-                source_note = None
-                target_note = None
                 if sender.is_source():
                     source_note = sender.get_bound_note()
                     target_note = sender.get_combo_box_pair().get_bound_note()
@@ -136,7 +122,7 @@ class CopyNoteFields:
                 self.initial_target_copy_combo_box.addItems(target_note.keys())
 
                 # do the same for the additional combo boxes
-                for (source_field_combo_box, target_field_combo_box) in self.extra_field_copy_combo_box_list:
+                for (source_field_combo_box, target_field_combo_box, _) in self.extra_field_copy_combo_box_list:
                     source_field_combo_box.clear()
                     target_field_combo_box.clear()
                     source_field_combo_box.addItems(source_note.keys())
@@ -145,7 +131,6 @@ class CopyNoteFields:
             # re-enable signals after operation
             self.source_selection_combo_box.blockSignals(False)
             self.target_selection_combo_box.blockSignals(False)
-            # TODO check for differing note types when changing selection field item
 
         def _add_new_field_button_clicked(self):
             """
@@ -153,32 +138,113 @@ class CopyNoteFields:
             """
             # create new combo boxes and add the fields of the note to it
             source_field_combo_box = QComboBox()
-            target_field_combo_box = QComboBox()
             source_field_combo_box.addItems(self.source_selection_combo_box.get_bound_note().keys())
+            target_field_combo_box = QComboBox()
             target_field_combo_box.addItems(self.target_selection_combo_box.get_bound_note().keys())
-            # horizontal_spacer = QSpacerItem(40, 1, QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Minimum)
+            target_field_combo_box.currentIndexChanged.connect(lambda: self._target_field_combo_box_changed_event(target_field_combo_box))
+            delete_button = QPushButton("X")
+            delete_button.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Minimum)
+            delete_button.setStyleSheet("QPushButton:hover:!pressed { background-color: rgb(255, 0, 0); }")
+            delete_button.clicked.connect(lambda: self._delete_button_clicked(delete_button))
 
             # add the newly created combo boxes to a list to keep track of them
-            self.extra_field_copy_combo_box_list.append((source_field_combo_box, target_field_combo_box))
+            self.extra_field_copy_combo_box_list.append((source_field_combo_box, target_field_combo_box, delete_button))
 
             # add the new combo boxes to a layout
-            self.additional_fields_layout.addWidget(source_field_combo_box, len(self.extra_field_copy_combo_box_list), 1, 1, 1)
-            self.additional_fields_layout.addItem(QSpacerItem(40, 1, QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Minimum), len(self.extra_field_copy_combo_box_list), 2, 1, 1)
-            self.additional_fields_layout.addWidget(target_field_combo_box, len(self.extra_field_copy_combo_box_list), 3, 1, 1)
-            # self._copy_to_all_check_box_changed_event()
+            self.additional_fields_layout.addWidget(source_field_combo_box, self.additional_layout_row_ctr, 1, 1, 1)
+            self.additional_fields_layout.addWidget(delete_button, self.additional_layout_row_ctr, 2, 1, 1)
+            self.additional_fields_layout.addWidget(target_field_combo_box, self.additional_layout_row_ctr, 3, 1, 1)
+            # keep track of row ctr and keep adding onto the layout regardless of previous row removals/deletion.
+            # as the layout automatically fits to the size of the available widgets, there is no need to restructure the layout
+            self.additional_layout_row_ctr += 1
+
+            # handling for newly added fields depending on check box states
+            if self.copy_to_all_check_box.isChecked():
+                source_field_combo_box.setEnabled(False)
+                source_field_combo_box.setCurrentIndex(self.initial_source_copy_combo_box.currentIndex())
+            elif self.match_source_target_fields_check_box.isChecked():
+                source_field_combo_box.setEnabled(False)
+
+
+        def _target_field_combo_box_changed_event(self, combo_box: QComboBox):
+            """
+            used for matching the source combo box to the target combo box
+            """
+            if self.match_source_target_fields_check_box.isChecked():
+                if combo_box is self.initial_target_copy_combo_box:
+                    self.initial_source_copy_combo_box.setCurrentIndex(self.initial_target_copy_combo_box.currentIndex())
+                else:
+                    for (source, target, _) in self.extra_field_copy_combo_box_list:
+                        if combo_box is target:
+                            source.setCurrentIndex(target.currentIndex())
+                            return
+
+        def _delete_button_clicked(self, button: QPushButton):
+            """
+            iterate through extra_field_copy_combo_box_list to find the fields that
+            correspond to the source/target combo boxes, then remove from layout and
+            delete the widgets
+            """
+            for idx, (source, target, delete_button) in enumerate(self.extra_field_copy_combo_box_list):
+                if delete_button is button:
+                    self.extra_field_copy_combo_box_list.pop(idx)
+                    self.additional_fields_layout.removeWidget(source)
+                    self.additional_fields_layout.removeWidget(target)
+                    self.additional_fields_layout.removeWidget(button)
+                    source.deleteLater()
+                    target.deleteLater()
+                    button.deleteLater()
+                    return
 
         def _copy_to_all_check_box_changed_event(self):
             """
-            check whether the checkbox is checked and set & enable/disable the additional
-            source combo boxes accordingly
+            check whether the checkbox is checked and set & enable/disable the
+            additional source combo boxes accordingly
             """
             if self.copy_to_all_check_box.isChecked():
-                for (source_field_combo_box, _) in self.extra_field_copy_combo_box_list:
+                # disable match_source_target_fields_check_box
+                self.match_source_target_fields_check_box.setEnabled(False)
+                self._enable_source_field_combo_boxes(False)
+                for (source_field_combo_box, _, _) in self.extra_field_copy_combo_box_list:
                     source_field_combo_box.setCurrentIndex(self.initial_source_copy_combo_box.currentIndex())
-                    source_field_combo_box.setEnabled(False)
             else:
-                for (source_field_combo_box, _) in self.extra_field_copy_combo_box_list:
-                    source_field_combo_box.setEnabled(True)
+                self.match_source_target_fields_check_box.setEnabled(True)
+                self._enable_source_field_combo_boxes(True)
+
+        def _match_source_target_fields_check_box_changed_event(self):
+            """
+            automatically maps existing source combo boxes to corresponding target combo
+            box indexes. Disable copy_to_all_check_box as these features are not
+            compatible with each other.
+            ONLY WORKS IF NOTE TYPE IS THE SAME BETWEEN SELECTED NOTES.
+            """
+            if self.match_source_target_fields_check_box.isChecked():
+                note_type_1 = self.source_selection_combo_box.get_bound_note().note_type().get("name")
+                note_type_2 = self.target_selection_combo_box.get_bound_note().note_type().get("name")
+                # only allow if note types are the same
+                if note_type_1 == note_type_2:
+                    self.copy_to_all_check_box.setEnabled(False)
+                    self.initial_source_copy_combo_box.setCurrentIndex(self.initial_target_copy_combo_box.currentIndex())
+                    self._enable_source_field_combo_boxes(False)
+                    for (source_field_combo_box, target_field_combo_box, _) in self.extra_field_copy_combo_box_list:
+                        source_field_combo_box.setCurrentIndex(target_field_combo_box.currentIndex())
+                else:
+                    self.match_source_target_fields_check_box.blockSignals(True)
+                    self.match_source_target_fields_check_box.setChecked(False)
+                    self.match_source_target_fields_check_box.blockSignals(False)
+                    showInfo("This feature does not work in differing note types!")
+            else:
+                self.copy_to_all_check_box.setEnabled(True)
+                self._enable_source_field_combo_boxes(True)
+
+        def _enable_source_field_combo_boxes(self, toggle: bool):
+            """
+            enable/disable the source combo boxes based on parameter
+            """
+            self.initial_source_copy_combo_box.setEnabled(toggle)
+            for (source, _, _) in self.extra_field_copy_combo_box_list:
+                source.setEnabled(toggle)
+
 
         def _copy_button_clicked(self):
             """
@@ -202,7 +268,7 @@ class CopyNoteFields:
                 target_note[target_note_fields_list[target_idx]] += initial_source_value
 
             # then, check the additional combo boxes
-            for (source_field_combo_box, target_field_combo_box) in self.extra_field_copy_combo_box_list:
+            for (source_field_combo_box, target_field_combo_box, _) in self.extra_field_copy_combo_box_list:
                 source_idx = source_field_combo_box.currentIndex()
                 target_idx = target_field_combo_box.currentIndex()
                 if self.copy_mode_combo_box.currentText() == "Replace":
@@ -226,6 +292,9 @@ class CopyNoteFields:
             self.initial_source_copy_combo_box.clear()
             self.initial_target_copy_combo_box.clear()
             self.extra_field_copy_combo_box_list.clear()
+
+            # reset additional layout row ctr
+            self.additional_layout_row_ctr = 1
 
             # delete the additional combo boxes in the additional fields layout
             while self.additional_fields_layout.count():
